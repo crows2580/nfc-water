@@ -1,91 +1,497 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NFC喝水打卡</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui}
-body{background:#f0f7ff;padding:24px;max-width:480px;margin:0 auto;}
-.card{background:#fff;border-radius:20px;padding:30px;box-shadow:0 4px 16px #00000015}
-h1{text-align:center;font-size:24px;color:#222;margin-bottom:24px}
-.info{text-align:center;margin:20px 0}
-.count-text{font-size:48px;font-weight:bold;color:#2b7bdd;margin:8px 0}
-.desc{color:#666;font-size:15px}
-.btn-group{display:grid;gap:12px;margin-top:28px}
-button{padding:16px;border:none;border-radius:12px;font-size:17px;cursor:pointer}
-#addBtn{background:#2b7bdd;color:white}
-#resetBtn{background:#eee;color:#444}
-.tip{margin-top:24px;font-size:13px;color:#888;text-align:center}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFC喝水打卡</title>
+    <!-- 💧水滴标签图标 -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='90'>💧</text></svg>">
+    <!-- 只保留Chart.js，移除datalabels插件 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        body {
+            background-color: #e8f2fc;
+            padding: 20px 16px;
+            min-height: 100vh;
+        }
+        .card {
+            background: #ffffff;
+            border-radius: 24px;
+            padding: 28px 20px;
+            max-width: 520px;
+            margin: 0 auto;
+            box-shadow: 0 4px 16px rgba(0, 80, 160, 0.08);
+        }
+        h1 {
+            text-align: center;
+            font-size: 26px;
+            margin-bottom: 24px;
+            color: #1a4b8c;
+        }
+        /* 圆环进度 */
+        .circle-wrap {
+            position: relative;
+            width: 180px;
+            height: 180px;
+            margin: 0 auto 24px;
+        }
+        svg {
+            width: 180px;
+            height: 180px;
+            transform: rotate(-90deg);
+        }
+        .bg-circle {
+            fill: none;
+            stroke: #e2edf8;
+            stroke-width:12;
+        }
+        .progress-circle {
+            fill: none;
+            stroke: #2b78e4;
+            stroke-width:12;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.4s ease;
+        }
+        .circle-text {
+            position:absolute;
+            top:50%;
+            left:50%;
+            transform: translate(-50%,-50%);
+            text-align:center;
+        }
+        .current-ml {
+            font-size:34px;
+            font-weight:bold;
+            color:#2b78e4;
+        }
+        .target-ml {
+            font-size:14px;
+            color:#666;
+            margin-top:4px;
+        }
+        .setting-row {
+            display:flex;
+            gap:12px;
+            margin-bottom:16px;
+        }
+        .setting-item {
+            flex:1;
+        }
+        label {
+            display:block;
+            font-size:14px;
+            color:#444;
+            margin-bottom:6px;
+        }
+        input {
+            width:100%;
+            padding:11px;
+            border:1px solid #cbd9e9;
+            border-radius:10px;
+            font-size:16px;
+        }
+        button {
+            width:100%;
+            padding:15px;
+            border-radius:12px;
+            border:none;
+            font-size:17px;
+            margin:8px 0;
+            cursor:pointer;
+        }
+        .btn-add {
+            background-color:#2b78e4;
+            color:white;
+        }
+        .btn-reset-day {
+            background-color:#e9ecef;
+            color:#333;
+        }
+        /* 统计tab */
+        .stat-tabs{
+            display:flex;
+            gap:6px;
+            margin:20px 0 12px;
+            flex-wrap:wrap;
+        }
+        .stat-tab{
+            flex:1;
+            min-width:70px;
+            padding:10px 4px;
+            border-radius:8px;
+            border:1px solid #cce0f5;
+            text-align:center;
+            background:#f4f9ff;
+            cursor:pointer;
+            font-size:14px;
+        }
+        .stat-tab.active{
+            background:#2b78e4;
+            color:#fff;
+            border-color:#2b78e4;
+        }
+        .chart-wrap{
+            background:#f4f9ff;
+            border-radius:12px;
+            padding:14px;
+            margin-bottom:12px;
+        }
+        canvas{
+            width:100% !important;
+        }
+        .tip{
+            margin-top:20px;
+            font-size:12px;
+            color:#777;
+            text-align:center;
+            line-height:1.6;
+        }
+    </style>
 </head>
 <body>
 <div class="card">
-<h1>💧 NFC喝水打卡</h1>
-<div class="info">
-<div class="desc">今日喝水杯数</div>
-<div class="count-text" id="cupCount">0</div>
-<div class="desc">累计：<span id="mlText">0</span> ml</div>
-</div>
-<div class="btn-group">
-<button id="addBtn">➕ 记录喝一杯（250ml）</button>
-<button id="resetBtn">🔄 重置今日记录</button>
-</div>
-<div class="tip">
-手机触碰水杯底部NFC标签打开本页<br>数据保存在本机浏览器，跨设备不互通，次日自动清零
-</div>
+    <h1>💧 NFC喝水打卡</h1>
+
+    <!-- 进度圆环 -->
+    <div class="circle-wrap">
+        <svg viewBox="0 0 100 100">
+            <circle class="bg-circle" cx="50" cy="50" r="42"></circle>
+            <circle id="progress" class="progress-circle" cx="50" cy="50" r="42" stroke-dasharray="264" stroke-dashoffset="264"></circle>
+        </svg>
+        <div class="circle-text">
+            <div class="current-ml" id="todayMl">0</div>
+            <div class="target-ml">/ <span id="showTarget">2000</span> ml</div>
+        </div>
+    </div>
+
+    <!-- 设置项 -->
+    <div class="setting-row">
+        <div class="setting-item">
+            <label>每日目标(ml)</label>
+            <input id="inputTarget" type="number" min="500" step="100" value="2000">
+        </div>
+        <div class="setting-item">
+            <label>单次饮水量(ml)</label>
+            <input id="inputStep" type="number" min="50" step="50" value="250">
+        </div>
+    </div>
+
+    <button class="btn-add" id="addBtn">➕ 记录喝水</button>
+    <button class="btn-reset-day" id="resetBtn">🔄 重置今日记录</button>
+
+    <!-- 统计切换：今天｜本周｜本月｜本年度 -->
+    <div class="stat-tabs">
+        <div class="stat-tab active" data-type="day">今天</div>
+        <div class="stat-tab" data-type="week">本周</div>
+        <div class="stat-tab" data-type="month">本月</div>
+        <div class="stat-tab" data-type="year">本年度</div>
+    </div>
+
+    <div class="chart-wrap">
+        <canvas id="mainChart" height="220"></canvas>
+    </div>
+
+    <div class="tip">
+        安卓支持Web‑NFC：触碰NFC标签打开页面自动记录一次喝水<br>苹果Safari不支持NFC网页接口，请手动点击按钮<br>全部数据保存在本机浏览器，清除缓存数据丢失
+    </div>
 </div>
 
 <script>
-const CUP_VOLUME = 250; // 每一杯毫升数
-const domCount = document.getElementById('cupCount');
-const domMl = document.getElementById('mlText');
-const addBtn = document.getElementById('addBtn');
-const resetBtn = document.getElementById('resetBtn');
+    const storageKey = "nfcWaterFull";
+    const circumference = 2 * Math.PI * 42;
+    let chart = null;
+    let currentMode = "day";
 
-// 获取今天日期字符串，用来做每日标记
-function getTodayKey(){
-  const d = new Date();
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
+    // 日期工具
+    function pad(n){return String(n).padStart(2,'0')}
+    function getDayStr(d){
+        const y = d.getFullYear();
+        const m = d.getMonth();
+        const day = d.getDate();
+        return `${y}-${pad(m+1)}-${pad(day)}`;
+    }
+    function getTodayStr(){ return getDayStr(new Date()); }
 
-function loadData(){
-  const today = getTodayKey();
-  const store = JSON.parse(localStorage.getItem("nfcWater")||'{}');
-  // 如果日期不是今天，直接重置
-  if(store.date !== today){
-    return {date:today,count:0};
-  }
-  return store;
-}
+    // 获取小时分段 0‑3,4‑7,8‑11,12‑15,16‑19,20‑23
+    function getHourBucket(h){
+        if(h<=3)return"0‑3点";
+        if(h<=7)return"4‑7点";
+        if(h<=11)return"8‑11点";
+        if(h<=15)return"12‑15点";
+        if(h<=19)return"16‑19点";
+        return"20‑23点";
+    }
 
-function saveData(data){
-  localStorage.setItem("nfcWater",JSON.stringify(data));
-}
+    function load(){
+        let raw = localStorage.getItem(storageKey);
+        if(!raw){
+            return { target:2000, step:250, records:{} };
+        }
+        return JSON.parse(raw);
+    }
+    function save(obj){
+        localStorage.setItem(storageKey, JSON.stringify(obj));
+    }
 
-function render(){
-  const data = loadData();
-  domCount.innerText = data.count;
-  domMl.innerText = data.count * CUP_VOLUME;
-}
+    // 更新圆环
+    function renderProgress(todayMl, target){
+        let percent = Math.min(todayMl / target, 1);
+        let offset = circumference * (1 - percent);
+        document.getElementById("progress").style.strokeDashoffset = offset;
+        document.getElementById("todayMl").innerText = todayMl;
+        document.getElementById("showTarget").innerText = target;
+    }
 
-// 点击增加一杯
-addBtn.onclick = ()=>{
-  let data = loadData();
-  data.count +=1;
-  saveData(data);
-  render();
-};
+    // 添加一条饮水记录
+    function addDrinkRecord(){
+        const data = load();
+        const now = new Date();
+        const todayKey = getTodayStr();
+        const bucket = getHourBucket(now.getHours());
+        if(!data.records[todayKey]){
+            data.records[todayKey] = { total:0, time:[] };
+        }
+        data.records[todayKey].total += data.step;
+        data.records[todayKey].time.push({ bucket, ml:data.step });
+        save(data);
+        const todayTotal = data.records[todayKey].total;
+        renderProgress(todayTotal, data.target);
+        updateChartData();
+    }
 
-resetBtn.onclick = ()=>{
-  let data = loadData();
-  data.count = 0;
-  saveData(data);
-  render();
-};
+    // 重置今日
+    function resetToday(){
+        const d = load();
+        const tk = getTodayStr();
+        delete d.records[tk];
+        save(d);
+        const dataNow = load();
+        renderProgress(0, dataNow.target);
+        updateChartData();
+    }
 
-// 页面打开自动渲染
-render();
+    // 获取图表数据
+    function getChartData(mode){
+        const data = load();
+        const rec = data.records;
+        const now = new Date();
+        let labels = [];
+        let values = [];
+
+        if(mode === "day"){
+            //今天，按时间段
+            const buckets = ["0‑3点","4‑7点","8‑11点","12‑15点","16‑19点","20‑23点"];
+            const todayRec = rec[getTodayStr()] || {time:[]};
+            let map = {};
+            buckets.forEach(b=>map[b]=0);
+            todayRec.time.forEach(item=>{
+                map[item.bucket] += item.ml;
+            });
+            labels = buckets;
+            values = buckets.map(b=>map[b]);
+        }else if(mode === "week"){
+            //本周按天
+            const wDay = now.getDay();
+            for(let i=0;i<7;i++){
+                let d = new Date();
+                d.setDate(now.getDate() - wDay + i);
+                const k = getDayStr(d);
+                labels.push(pad(d.getMonth()+1)+"/"+pad(d.getDate()));
+                values.push( rec[k] ? rec[k].total : 0 );
+            }
+        }else if(mode === "month"){
+            //本月按周，4周
+            const y = now.getFullYear();
+            const m = now.getMonth();
+            const daysInMonth = new Date(y,m+1,0).getDate();
+            for(let w=0;w<4;w++){
+                const startDay = w*7+1;
+                const endDay = Math.min((w+1)*7, daysInMonth);
+                labels.push(`第${w+1}周(${startDay}‑${endDay}日)`);
+                let sum=0;
+                for(let d=startDay;d<=endDay;d++){
+                    const key = `${y}-${pad(m+1)}-${pad(d)}`;
+                    if(rec[key]) sum+=rec[key].total;
+                }
+                values.push(sum);
+            }
+        }else if(mode === "year"){
+            //本年度按月
+            for(let m=0;m<12;m++){
+                labels.push(`${m+1}月`);
+                let sum=0;
+                for(let d=1;d<=31;d++){
+                    const key = `${now.getFullYear()}-${pad(m+1)}-${pad(d)}`;
+                    if(rec[key]) sum+=rec[key].total;
+                }
+                values.push(sum);
+            }
+        }
+        return {labels,values};
+    }
+
+    // 只更新图表数据，不复用销毁，无闪烁弹动
+    function updateChartData(){
+        if(!chart) return;
+        const {labels,values} = getChartData(currentMode);
+        chart.data.labels = labels;
+        chart.data.datasets[0].data = values;
+        chart.update('none');
+    }
+
+    // 初始化图表：使用afterDraw原生回调绘制柱子顶部数字，不引入第三方插件
+    function initChart(){
+        const ctx = document.getElementById('mainChart').getContext('2d');
+        const gradientFill = ctx.createLinearGradient(0,0,0,220);
+        gradientFill.addColorStop(0,"rgba(43, 120, 228,0.75)");
+        gradientFill.addColorStop(1,"rgba(43, 120, 228,0.20)");
+
+        chart = new Chart(ctx, {
+            type:'bar',
+            data:{
+                labels:[],
+                datasets:[{
+                    label:"饮水量 ml",
+                    data:[],
+                    backgroundColor: gradientFill,
+                    borderColor:"rgba(43,120,228,0.85)",
+                    borderWidth:1,
+                    borderRadius:6,
+                    barThickness: 22,
+                }]
+            },
+            options:{
+                responsive:true,
+                maintainAspectRatio:true,
+                plugins:{
+                    legend:{
+                        display:true,
+                        position:'top',
+                        labels:{
+                            boxWidth:14,
+                            font:{size:13},
+                            color:"#2c4b79"
+                        }
+                    },
+                    tooltip:{
+                        backgroundColor:"rgba(20,45,85,0.88)",
+                        titleFont:{size:13},
+                        bodyFont:{size:13},
+                        padding:10,
+                        cornerRadius:8,
+                        callbacks:{
+                            label:function(context){
+                                return `饮水量：${context.raw} ml`;
+                            }
+                        }
+                    }
+                },
+                scales:{
+                    y:{
+                        beginAtZero:true,
+                        grid:{
+                            color:"rgba(140,175,215,0.18)",
+                            drawBorder:false
+                        },
+                        ticks:{
+                            color:"#54729c",
+                            font:{size:11},
+                            padding:8
+                        },
+                        title:{display:true,text:"毫升(ml)",color:"#385b8c",font:{size:12}}
+                    },
+                    x:{
+                        grid:{
+                            display:false,
+                            drawBorder:false
+                        },
+                        ticks:{
+                            color:"#54729c",
+                            font:{size:11},
+                            maxRotation:40,
+                            minRotation:0
+                        }
+                    }
+                }
+            },
+            plugins: [{
+                id: 'drawTopLabel',
+                afterDraw: function(chartInstance) {
+                    const ctx = chartInstance.ctx;
+                    ctx.font = "bold 10px system-ui";
+                    ctx.fillStyle = "#1a4b8c";
+                    ctx.textAlign = "center";
+                    const dataset = chartInstance.getDatasetMeta(0);
+                    dataset.data.forEach((bar, index)=>{
+                        const val = chartInstance.data.datasets[0].data[index];
+                        if(val > 0){
+                            ctx.fillText(String(val), bar.x, bar.y - 4);
+                        }
+                    });
+                }
+            }]
+        });
+        updateChartData();
+    }
+
+    //页面整体渲染
+    function renderPage(){
+        const d = load();
+        document.getElementById("inputTarget").value = d.target;
+        document.getElementById("inputStep").value = d.step;
+        const today = getTodayStr();
+        const todayTotal = d.records[today] ? d.records[today].total : 0;
+        renderProgress(todayTotal, d.target);
+    }
+
+    function saveSetting(){
+        let d = load();
+        d.target = Number(document.getElementById("inputTarget").value);
+        d.step = Number(document.getElementById("inputStep").value);
+        save(d);
+    }
+
+    // NFC触碰触发（Web NFC API）
+    async function initNfc(){
+        if(!('NDEFReader' in window)){
+            return;
+        }
+        try{
+            const ndef = new NDEFReader();
+            await ndef.scan();
+            ndef.onreading = ()=>{
+                addDrinkRecord();
+            };
+        }catch(e){
+        }
+    }
+
+    //事件绑定
+    document.getElementById("addBtn").addEventListener("click", addDrinkRecord);
+    document.getElementById("resetBtn").addEventListener("click", resetToday);
+    document.getElementById("inputTarget").addEventListener("blur",saveSetting);
+    document.getElementById("inputStep").addEventListener("blur",saveSetting);
+
+    //tab切换：切换模式，只更新数据，不销毁图表
+    document.querySelectorAll(".stat-tab").forEach(tab=>{
+        tab.addEventListener("click", function(){
+            document.querySelectorAll(".stat-tab").forEach(t=>t.classList.remove("active"));
+            this.classList.add("active");
+            currentMode = this.dataset.type;
+            updateChartData();
+        })
+    });
+
+    //初始化
+    renderPage();
+    initChart();
+    initNfc();
 </script>
 </body>
 </html>
