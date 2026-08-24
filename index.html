@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NFC喝水打卡</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui}
+body{background:#f0f7ff;padding:24px;max-width:480px;margin:0 auto;}
+.card{background:#fff;border-radius:20px;padding:30px;box-shadow:0 4px 16px #00000015}
+h1{text-align:center;font-size:24px;color:#222;margin-bottom:24px}
+.info{text-align:center;margin:20px 0}
+.count-text{font-size:48px;font-weight:bold;color:#2b7bdd;margin:8px 0}
+.desc{color:#666;font-size:15px}
+.btn-group{display:grid;gap:12px;margin-top:28px}
+button{padding:16px;border:none;border-radius:12px;font-size:17px;cursor:pointer}
+#addBtn{background:#2b7bdd;color:white}
+#resetBtn{background:#eee;color:#444}
+.tip{margin-top:24px;font-size:13px;color:#888;text-align:center}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>💧 NFC喝水打卡</h1>
+<div class="info">
+<div class="desc">今日喝水杯数</div>
+<div class="count-text" id="cupCount">0</div>
+<div class="desc">累计：<span id="mlText">0</span> ml</div>
+</div>
+<div class="btn-group">
+<button id="addBtn">➕ 记录喝一杯（250ml）</button>
+<button id="resetBtn">🔄 重置今日记录</button>
+</div>
+<div class="tip">
+手机触碰水杯底部NFC标签打开本页<br>数据保存在本机浏览器，跨设备不互通，次日自动清零
+</div>
+</div>
+
+<script>
+const CUP_VOLUME = 250; // 每一杯毫升数
+const domCount = document.getElementById('cupCount');
+const domMl = document.getElementById('mlText');
+const addBtn = document.getElementById('addBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+// 获取今天日期字符串，用来做每日标记
+function getTodayKey(){
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function loadData(){
+  const today = getTodayKey();
+  const store = JSON.parse(localStorage.getItem("nfcWater")||'{}');
+  // 如果日期不是今天，直接重置
+  if(store.date !== today){
+    return {date:today,count:0};
+  }
+  return store;
+}
+
+function saveData(data){
+  localStorage.setItem("nfcWater",JSON.stringify(data));
+}
+
+function render(){
+  const data = loadData();
+  domCount.innerText = data.count;
+  domMl.innerText = data.count * CUP_VOLUME;
+}
+
+// 点击增加一杯
+addBtn.onclick = ()=>{
+  let data = loadData();
+  data.count +=1;
+  saveData(data);
+  render();
+};
+
+resetBtn.onclick = ()=>{
+  let data = loadData();
+  data.count = 0;
+  saveData(data);
+  render();
+};
+
+// 页面打开自动渲染
+render();
+</script>
+</body>
+</html>
