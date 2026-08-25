@@ -6,7 +6,6 @@
     <title>NFC喝水打卡</title>
     <!-- 💧水滴标签图标 -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='90'>💧</text></svg>">
-    <!-- 只保留Chart.js，移除datalabels插件 -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
     <style>
         * {
@@ -109,9 +108,24 @@
             background-color:#2b78e4;
             color:white;
         }
+        .btn-sub {
+            background-color:#f56c6c;
+            color:white;
+        }
         .btn-reset-day {
             background-color:#e9ecef;
             color:#333;
+        }
+        .btn-export{
+            background-color:#36c680;
+            color:#fff;
+        }
+        .btn-import{
+            background-color:#9267dc;
+            color:#fff;
+        }
+        #importFileInput{
+            display:none;
         }
         /* 统计tab */
         .stat-tabs{
@@ -157,7 +171,6 @@
 <body>
 <div class="card">
     <h1>💧 NFC喝水打卡</h1>
-
     <!-- 进度圆环 -->
     <div class="circle-wrap">
         <svg viewBox="0 0 100 100">
@@ -169,7 +182,6 @@
             <div class="target-ml">/ <span id="showTarget">2000</span> ml</div>
         </div>
     </div>
-
     <!-- 设置项 -->
     <div class="setting-row">
         <div class="setting-item">
@@ -181,9 +193,13 @@
             <input id="inputStep" type="number" min="50" step="50" value="250">
         </div>
     </div>
-
     <button class="btn-add" id="addBtn">➕ 记录喝水</button>
+    <button class="btn-sub" id="subBtn">➖ 减少喝水</button>
     <button class="btn-reset-day" id="resetBtn">🔄 重置今日记录</button>
+
+    <input id="importFileInput" type="file" accept=".json"/>
+    <button class="btn-export" id="exportBtn">💾 导出备份</button>
+    <button class="btn-import" id="importBtn">📂 导入备份</button>
 
     <!-- 统计切换：今天｜本周｜本月｜本年度 -->
     <div class="stat-tabs">
@@ -192,21 +208,31 @@
         <div class="stat-tab" data-type="month">本月</div>
         <div class="stat-tab" data-type="year">本年度</div>
     </div>
-
     <div class="chart-wrap">
         <canvas id="mainChart" height="220"></canvas>
     </div>
-
     <div class="tip">
-        安卓支持Web‑NFC：触碰NFC标签打开页面自动记录一次喝水<br>苹果Safari不支持NFC网页接口，请手动点击按钮<br>全部数据保存在本机浏览器，清除缓存数据丢失
+        安卓支持Web‑NFC：触碰NFC标签打开页面自动记录一次喝水<br>苹果Safari不支持NFC网页接口，页面加载自动记录喝水<br>00‑06点为休眠时段不划分统计区间；全部数据保存在本机浏览器，清除缓存数据丢失；支持导出导入JSON备份
     </div>
 </div>
-
 <script>
     const storageKey = "nfcWaterFull";
     const circumference = 2 * Math.PI * 42;
     let chart = null;
     let currentMode = "day";
+
+    // 有效两小时时间段（跳过0‑6点休眠）
+    const validBuckets = [
+        "06‑08点",
+        "08‑10点",
+        "10‑12点",
+        "12‑14点",
+        "14‑16点",
+        "16‑18点",
+        "18‑20点",
+        "20‑22点",
+        "22‑24点"
+    ];
 
     // 日期工具
     function pad(n){return String(n).padStart(2,'0')}
@@ -218,14 +244,23 @@
     }
     function getTodayStr(){ return getDayStr(new Date()); }
 
-    // 获取小时分段 0‑3,4‑7,8‑11,12‑15,16‑19,20‑23
+    // 获取当月总天数
+    function getMonthDayCount(year,month){
+        return new Date(year, month+1, 0).getDate();
+    }
+
+    /**
+     * 新时间分段：0‑6点休眠，其余2小时一档
+     * 休眠时间喝水，归入06‑08点
+     */
     function getHourBucket(h){
-        if(h<=3)return"0‑3点";
-        if(h<=7)return"4‑7点";
-        if(h<=11)return"8‑11点";
-        if(h<=15)return"12‑15点";
-        if(h<=19)return"16‑19点";
-        return"20‑23点";
+        if(h >=0 && h <6){
+            //午夜0点~早上6点休眠，归入最早时段
+            return "06‑08点";
+        }
+        //6点起，每两小时一个桶
+        const base = Math.floor(h / 2) *2;
+        return `${pad(base)}‑${pad(base+2)}点`;
     }
 
     function load(){
@@ -265,6 +300,28 @@
         updateChartData();
     }
 
+    // 减少喝水（防止负数）
+    function subDrinkRecord(){
+        const data = load();
+        const todayKey = getTodayStr();
+        if(!data.records[todayKey]) return;
+        const rec = data.records[todayKey];
+        if(rec.total <= 0) return;
+        //扣减step
+        rec.total = Math.max(0, rec.total - data.step);
+        if(rec.time.length>0){
+            rec.time.pop();
+        }
+        if(rec.total <= 0){
+            delete data.records[todayKey];
+        }
+        save(data);
+        const newData = load();
+        const nowTotal = newData.records[todayKey] ? newData.records[todayKey].total :0;
+        renderProgress(nowTotal, newData.target);
+        updateChartData();
+    }
+
     // 重置今日
     function resetToday(){
         const d = load();
@@ -283,18 +340,18 @@
         const now = new Date();
         let labels = [];
         let values = [];
-
         if(mode === "day"){
-            //今天，按时间段
-            const buckets = ["0‑3点","4‑7点","8‑11点","12‑15点","16‑19点","20‑23点"];
+            //今天：使用新的2小时分段，跳过0‑6休眠
             const todayRec = rec[getTodayStr()] || {time:[]};
             let map = {};
-            buckets.forEach(b=>map[b]=0);
+            validBuckets.forEach(b=>map[b]=0);
             todayRec.time.forEach(item=>{
-                map[item.bucket] += item.ml;
+                if(map.hasOwnProperty(item.bucket)){
+                    map[item.bucket] += item.ml;
+                }
             });
-            labels = buckets;
-            values = buckets.map(b=>map[b]);
+            labels = validBuckets;
+            values = validBuckets.map(b=>map[b]);
         }else if(mode === "week"){
             //本周按天
             const wDay = now.getDay();
@@ -306,28 +363,34 @@
                 values.push( rec[k] ? rec[k].total : 0 );
             }
         }else if(mode === "month"){
-            //本月按周，4周
+            //本月：按真实日期，按周分组
             const y = now.getFullYear();
             const m = now.getMonth();
-            const daysInMonth = new Date(y,m+1,0).getDate();
-            for(let w=0;w<4;w++){
-                const startDay = w*7+1;
-                const endDay = Math.min((w+1)*7, daysInMonth);
-                labels.push(`第${w+1}周(${startDay}‑${endDay}日)`);
+            const totalDays = getMonthDayCount(y,m);
+            let weekIndex = 1;
+            let dayCursor =1;
+            while(dayCursor <= totalDays){
+                const start = dayCursor;
+                const end = Math.min(dayCursor+6, totalDays);
+                labels.push(`第${weekIndex}周(${start}‑${end}日)`);
                 let sum=0;
-                for(let d=startDay;d<=endDay;d++){
+                for(let d=start;d<=end;d++){
                     const key = `${y}-${pad(m+1)}-${pad(d)}`;
-                    if(rec[key]) sum+=rec[key].total;
+                    if(rec[key]) sum += rec[key].total;
                 }
                 values.push(sum);
+                dayCursor +=7;
+                weekIndex++;
             }
         }else if(mode === "year"){
-            //本年度按月
+            //本年度按月，使用每个月真实天数
+            const y = now.getFullYear();
             for(let m=0;m<12;m++){
                 labels.push(`${m+1}月`);
+                const maxDay = getMonthDayCount(y,m);
                 let sum=0;
-                for(let d=1;d<=31;d++){
-                    const key = `${now.getFullYear()}-${pad(m+1)}-${pad(d)}`;
+                for(let d=1;d<=maxDay;d++){
+                    const key = `${y}-${pad(m+1)}-${pad(d)}`;
                     if(rec[key]) sum+=rec[key].total;
                 }
                 values.push(sum);
@@ -345,13 +408,12 @@
         chart.update('none');
     }
 
-    // 初始化图表：使用afterDraw原生回调绘制柱子顶部数字，不引入第三方插件
+    // 初始化图表
     function initChart(){
         const ctx = document.getElementById('mainChart').getContext('2d');
         const gradientFill = ctx.createLinearGradient(0,0,0,220);
         gradientFill.addColorStop(0,"rgba(43, 120, 228,0.75)");
         gradientFill.addColorStop(1,"rgba(43, 120, 228,0.20)");
-
         chart = new Chart(ctx, {
             type:'bar',
             data:{
@@ -414,7 +476,7 @@
                         ticks:{
                             color:"#54729c",
                             font:{size:11},
-                            maxRotation:40,
+                            maxRotation:45,
                             minRotation:0
                         }
                     }
@@ -460,6 +522,8 @@
     // NFC触碰触发（Web NFC API）
     async function initNfc(){
         if(!('NDEFReader' in window)){
+            //不支持NFC，页面加载自动记一次喝水
+            addDrinkRecord();
             return;
         }
         try{
@@ -469,16 +533,63 @@
                 addDrinkRecord();
             };
         }catch(e){
+            //NFC初始化失败，同样自动记录一次喝水
+            addDrinkRecord();
         }
+    }
+
+    //导出备份
+    function exportBackup(){
+        const data = load();
+        const jsonStr = JSON.stringify(data,null,2);
+        const blob = new Blob([jsonStr],{type:'application/json'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const filename = `water_backup_${getTodayStr()}.json`;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    //导入备份
+    function importBackup(file){
+        const reader = new FileReader();
+        reader.onload = function(ev){
+            try{
+                const obj = JSON.parse(ev.target.result);
+                if(!obj.target || !obj.step || !obj.records){
+                    alert("备份文件格式错误！");
+                    return;
+                }
+                save(obj);
+                renderPage();
+                updateChartData();
+                alert("导入备份成功！");
+            }catch(err){
+                alert("解析JSON失败，文件损坏");
+            }
+        };
+        reader.readAsText(file);
     }
 
     //事件绑定
     document.getElementById("addBtn").addEventListener("click", addDrinkRecord);
+    document.getElementById("subBtn").addEventListener("click", subDrinkRecord);
     document.getElementById("resetBtn").addEventListener("click", resetToday);
     document.getElementById("inputTarget").addEventListener("blur",saveSetting);
     document.getElementById("inputStep").addEventListener("blur",saveSetting);
 
-    //tab切换：切换模式，只更新数据，不销毁图表
+    document.getElementById("exportBtn").addEventListener("click", exportBackup);
+    document.getElementById("importBtn").addEventListener("click",()=>{
+        document.getElementById("importFileInput").click();
+    });
+    document.getElementById("importFileInput").addEventListener("change",(e)=>{
+        const f = e.target.files[0];
+        if(f) importBackup(f);
+    });
+
+    //tab切换
     document.querySelectorAll(".stat-tab").forEach(tab=>{
         tab.addEventListener("click", function(){
             document.querySelectorAll(".stat-tab").forEach(t=>t.classList.remove("active"));
